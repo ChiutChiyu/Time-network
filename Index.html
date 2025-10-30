@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Minecraft Hosting Panel</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style>
+    body {
+      font-family: Arial;
+      background: #121212;
+      color: white;
+      text-align: center;
+      padding: 20px;
+    }
+    input, button {
+      margin: 5px;
+      padding: 10px;
+      border: none;
+      border-radius: 5px;
+    }
+    input {
+      width: 200px;
+    }
+    button {
+      cursor: pointer;
+      background: #00c853;
+      color: white;
+      font-weight: bold;
+    }
+    #panel-section, #admin-section {
+      display: none;
+    }
+    .server-card {
+      background: #1e1e1e;
+      margin: 10px auto;
+      padding: 15px;
+      border-radius: 10px;
+      width: 300px;
+    }
+    .console {
+      background: black;
+      color: lime;
+      text-align: left;
+      padding: 5px;
+      font-family: monospace;
+      overflow-y: auto;
+      height: 150px;
+    }
+  </style>
+</head>
+<body>
+  <h1>🔥 Minecraft Hosting Panel 🔥</h1>
+
+  <div id="auth-section">
+    <input type="email" id="email" placeholder="Email"><br>
+    <input type="password" id="password" placeholder="Password"><br>
+    <button id="registerBtn">Register</button>
+    <button id="loginBtn">Login</button>
+    <p id="message"></p>
+  </div>
+
+  <div id="panel-section">
+    <h2>Welcome, <span id="user-email"></span></h2>
+    <button id="createServer">+ Create Server</button>
+    <div id="serverList"></div>
+    <button id="logoutBtn">Logout</button>
+  </div>
+
+  <div id="admin-section">
+    <h2>Admin Panel</h2>
+    <div id="adminList"></div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-app.js";
+    import { 
+      getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged 
+    } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-auth.js";
+    import { 
+      getDatabase, ref, set, push, onValue, update 
+    } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-database.js";
+
+    // === Firebase Config ===
+    const firebaseConfig = {
+      apiKey: "AIzaSyAgOPD5DDtjExQaVeu6VLFI7CMP9i8VOQw",
+      authDomain: "projectchat01-d16bc.firebaseapp.com",
+      databaseURL: "https://projectchat01-d16bc-default-rtdb.firebaseio.com",
+      projectId: "projectchat01-d16bc",
+      storageBucket: "projectchat01-d16bc.appspot.com",
+      messagingSenderId: "163313653543",
+      appId: "1:163313653543:web:8b435cad2e78c84011bb02",
+      measurementId: "G-HN9BR6SEQF"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getDatabase(app);
+
+    const email = document.getElementById("email");
+    const password = document.getElementById("password");
+    const message = document.getElementById("message");
+    const registerBtn = document.getElementById("registerBtn");
+    const loginBtn = document.getElementById("loginBtn");
+    const logoutBtn = document.getElementById("logoutBtn");
+    const createServerBtn = document.getElementById("createServer");
+    const serverList = document.getElementById("serverList");
+    const authSection = document.getElementById("auth-section");
+    const panelSection = document.getElementById("panel-section");
+    const adminSection = document.getElementById("admin-section");
+    const userEmail = document.getElementById("user-email");
+    const adminList = document.getElementById("adminList");
+
+    // === REGISTER ===
+    registerBtn.onclick = async () => {
+      try {
+        const user = await createUserWithEmailAndPassword(auth, email.value, password.value);
+        await set(ref(db, 'users/' + user.user.uid), {
+          email: email.value,
+          role: "user",
+          ramLimit: 1024
+        });
+        message.textContent = "✅ Account created!";
+      } catch (err) {
+        message.textContent = "❌ " + err.message;
+      }
+    };
+
+    // === LOGIN ===
+    loginBtn.onclick = async () => {
+      try {
+        await signInWithEmailAndPassword(auth, email.value, password.value);
+        message.textContent = "✅ Logged in!";
+      } catch (err) {
+        message.textContent = "❌ " + err.message;
+      }
+    };
+
+    // === LOGOUT ===
+    logoutBtn.onclick = () => signOut(auth);
+
+    // === AUTH CHANGE ===
+    onAuthStateChanged(auth, (user) => {
+      if (user) {
+        authSection.style.display = "none";
+        panelSection.style.display = "block";
+        userEmail.textContent = user.email;
+        loadServers(user.uid);
+        checkIfAdmin(user.uid);
+      } else {
+        authSection.style.display = "block";
+        panelSection.style.display = "none";
+        adminSection.style.display = "none";
+      }
+    });
+
+    // === CREATE SERVER ===
+    createServerBtn.onclick = () => {
+      const user = auth.currentUser;
+      if (!user) return;
+      const serverRef = push(ref(db, 'servers/' + user.uid));
+      set(serverRef, {
+        name: "Server " + Date.now(),
+        status: "stopped",
+        ram: 1024,
+        createdAt: Date.now(),
+        tunnel: "playit.gg-link"
+      });
+    };
+
+    // === LOAD SERVERS ===
+    function loadServers(uid) {
+      const serversRef = ref(db, 'servers/' + uid);
+      onValue(serversRef, (snapshot) => {
+        serverList.innerHTML = "";
+        snapshot.forEach((child) => {
+          const data = child.val();
+          const sid = child.key;
+          const div = document.createElement("div");
+          div.className = "server-card";
+          div.innerHTML = `
+            <b>${data.name}</b><br>
+            Status: ${data.status}<br>
+            RAM: ${data.ram} MB<br>
+            Tunnel: <a href="https://${data.tunnel}" target="_blank">${data.tunnel}</a><br>
+            <button onclick="startServer('${uid}','${sid}')">▶ Start</button>
+            <button onclick="stopServer('${uid}','${sid}')">⏹ Stop</button>
+            <button onclick="openConsole('${uid}','${sid}')">💬 Console</button>
+          `;
+          serverList.appendChild(div);
+        });
+      });
+    }
+
+    // === START SERVER ===
+    window.startServer = (uid, sid) => {
+      update(ref(db, `servers/${uid}/${sid}`), { status: "starting" });
+    };
+
+    // === STOP SERVER ===
+    window.stopServer = (uid, sid) => {
+      update(ref(db, `servers/${uid}/${sid}`), { status: "stopped" });
+    };
+
+    // === OPEN CONSOLE ===
+    window.openConsole = (uid, sid) => {
+      const consoleWin = window.open("", "_blank", "width=400,height=500");
+      consoleWin.document.write(`
+        <h3>Console - ${sid}</h3>
+        <div id="logs" class="console"></div>
+        <input id="cmd" placeholder="Type command..." />
+        <button id="send">Send</button>
+      `);
+
+      const logsRef = ref(db, `servers/${uid}/${sid}/log`);
+      onValue(logsRef, (snapshot) => {
+        const data = snapshot.val() || [];
+        consoleWin.document.getElementById("logs").innerHTML = data.join("<br>");
+      });
+
+      consoleWin.document.getElementById("send").onclick = () => {
+        const cmd = consoleWin.document.getElementById("cmd").value;
+        push(ref(db, `servers/${uid}/${sid}/commands`), cmd);
+      };
+    };
+
+    // === ADMIN PANEL ===
+    function checkIfAdmin(uid) {
+      const userRef = ref(db, 'users/' + uid);
+      onValue(userRef, (snap) => {
+        const data = snap.val();
+        if (data && data.role === "admin") {
+          adminSection.style.display = "block";
+          loadAdmin();
+        }
+      });
+    }
+
+    function loadAdmin() {
+      onValue(ref(db, 'servers'), (snapshot) => {
+        adminList.innerHTML = "";
+        snapshot.forEach((userSnap) => {
+          const uid = userSnap.key;
+          userSnap.forEach((srv) => {
+            const s = srv.val();
+            adminList.innerHTML += `
+              <div class="server-card">
+                <b>${s.name}</b> [${s.status}]<br>
+                RAM: ${s.ram} MB<br>
+                <button onclick="updateStatus('${uid}','${srv.key}','stopped')">Stop</button>
+                <button onclick="updateStatus('${uid}','${srv.key}','running')">Start</button>
+              </div>
+            `;
+          });
+        });
+      });
+    }
+
+    window.updateStatus = (uid, sid, status) => {
+      update(ref(db, `servers/${uid}/${sid}`), { status });
+    };
+  </script>
+</body>
+</html>
